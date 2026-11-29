@@ -1,0 +1,10 @@
+weka alama = 75
+kama alama >= 80 basi
+  andika "Daraja A"
+vinginevyo
+  kama alama >= 70 basi
+    andika "Daraja B"
+  vinginevyo
+    andika "Daraja C"
+  mwisho
+mwisho

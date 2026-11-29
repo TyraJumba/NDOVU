@@ -1,0 +1,7 @@
+weka jina = "Amina"
+andika "Habari, " + jina + "!"
+weka jumla = 0
+kwa i kutoka 1 hadi 10 basi
+  badilisha jumla = jumla + i
+mwisho
+andika "Jumla ya 1 hadi 10 ni", jumla

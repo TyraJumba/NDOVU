@@ -1,0 +1,3 @@
+weka umri = kumi na tano
+andika "Umri:", umri
+andika "Jumla:", umri + ishirini na moja

@@ -1,0 +1,15 @@
+﻿WEKA bei = 1200
+WEKA punguzo = 200
+WEKA jumla = bei - punguzo
+
+ONYESHA "Jumla ya malipo: " + jumla
+
+KAMA jumla >= 1000 {
+    ONYESHA "Pata usafirishaji wa bure"
+} VINGINEVYO {
+    ONYESHA "Lipa ada ya usafirishaji"
+}
+
+RUDIA 3 {
+    ONYESHA "Asante kwa kutumia Ndovu"
+}

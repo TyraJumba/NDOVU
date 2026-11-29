@@ -1,0 +1,6 @@
+weka n = 5
+wakati n > 0 basi
+  andika n
+  badilisha n = n - 1
+mwisho
+andika "Imekwisha!"

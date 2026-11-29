@@ -1,177 +1,122 @@
-import re
+"""NDOVU lexer (Week 4): turns lowercase Swahili source code into tokens."""
 
-# Token Types
-TOKEN_KEYWORD = 'KEYWORD'
-TOKEN_IDENTIFIER = 'IDENTIFIER'
-TOKEN_NUMBER = 'NUMBER'
-TOKEN_STRING = 'STRING'
-TOKEN_ASSIGN = 'ASSIGN'
-TOKEN_OP = 'OPERATOR'
-TOKEN_EOF = 'EOF'
+
+class LexError(Exception):
+    """Lexical error with a Kiswahili message and an English meaning."""
+    def __init__(self, line, sw, en):
+        super().__init__(sw)
+        self.sw = f"Kosa la herufi (mstari {line}): {sw}"
+        self.en = f"Lexical error (line {line}): {en}"
+        self.line = line
+
 
 KEYWORDS = {
-    'WEKA', 'ONYESHA', 'KAMA', 'VINGINEVYO', 
-    'RUDIA', 'WAKATI', 'MWISHO', 'KWELI', 'UONGO'
+    "weka", "badilisha", "andika",
+    "kama", "basi", "vinginevyo", "mwisho",
+    "wakati", "rudia", "mara",
+    "kwa", "kutoka", "hadi",
+    "na", "au", "si",
 }
 
+BOOLEANS = {"kweli", "uongo"}
+
+NUMBER_WORDS = {
+    "sifuri": 0, "moja": 1, "mbili": 2, "tatu": 3, "nne": 4, "tano": 5,
+    "sita": 6, "saba": 7, "nane": 8, "tisa": 9, "kumi": 10,
+    "ishirini": 20, "thelathini": 30, "arobaini": 40, "hamsini": 50,
+    "sitini": 60, "sabini": 70, "themanini": 80, "tisini": 90,
+    "mia": 100, "elfu": 1000,
+}
+
+TWO_CHAR_OPS = {"==", "!=", ">=", "<="}
+ONE_CHAR_OPS = set("+-*/><")
+
+
 class Token:
-    def __init__(self, type_, value, line, column):
-        self.type = type_
+    def __init__(self, kind, value, line):
+        self.kind = kind
         self.value = value
         self.line = line
-        self.column = column
 
     def __repr__(self):
-        return f"Token({self.type}, {repr(self.value)}, Line: {self.line}, Col: {self.column})"
+        return f"Token({self.kind}, {self.value!r}, line {self.line})"
 
-class LexerError(Exception):
-    pass
 
-class Lexer:
-    def __init__(self, source_code):
-        self.source = source_code
-        self.position = 0
-        self.line = 1
-        self.column = 1
-        self.length = len(source_code)
+def tokenize(source):
+    tokens = []
+    i, n, line = 0, len(source), 1
 
-    def error(self, message):
-        raise LexerError(f"Lexical Error: {message} at line {self.line}, column {self.column}")
+    while i < n:
+        ch = source[i]
 
-    def advance(self):
-        if self.position < self.length:
-            if self.source[self.position] == '\n':
-                self.line += 1
-                self.column = 1
+        if ch == "\n":
+            line += 1
+            i += 1
+        elif ch in " \t\r":
+            i += 1
+        elif ch == "#":                                   # comment
+            while i < n and source[i] != "\n":
+                i += 1
+        elif ch == '"':                                   # string
+            j = i + 1
+            while j < n and source[j] not in '"\n':
+                j += 1
+            if j >= n or source[j] == "\n":
+                raise LexError(line, "neno halijafungwa (hakuna \" ya mwisho).",
+                               "the string is not closed (missing closing quote).")
+            tokens.append(Token("STRING", source[i + 1:j], line))
+            i = j + 1
+        elif ch.isdigit():                                # number
+            j = i
+            while j < n and source[j].isdigit():
+                j += 1
+            if j + 1 < n and source[j] == "." and source[j + 1].isdigit():
+                j += 1
+                while j < n and source[j].isdigit():
+                    j += 1
+                tokens.append(Token("NUMBER", float(source[i:j]), line))
             else:
-                self.column += 1
-            self.position += 1
+                tokens.append(Token("NUMBER", int(source[i:j]), line))
+            i = j
+        elif ch.isalpha() or ch == "_":                   # word
+            j = i
+            while j < n and (source[j].isalnum() or source[j] == "_"):
+                j += 1
+            word = source[i:j]
+            if word in BOOLEANS:
+                tokens.append(Token("BOOL", word, line))
+            elif word in NUMBER_WORDS:
+                tokens.append(Token("NUMWORD", NUMBER_WORDS[word], line))
+            elif word in KEYWORDS:
+                tokens.append(Token("KW", word, line))
+            else:
+                tokens.append(Token("IDENT", word, line))
+            i = j
+        elif source[i:i + 2] in TWO_CHAR_OPS:
+            tokens.append(Token("OP", source[i:i + 2], line))
+            i += 2
+        elif ch == "=":
+            tokens.append(Token("ASSIGN", "=", line))
+            i += 1
+        elif ch in ONE_CHAR_OPS:
+            tokens.append(Token("OP", ch, line))
+            i += 1
+        elif ch == "(":
+            tokens.append(Token("LPAREN", "(", line))
+            i += 1
+        elif ch == ")":
+            tokens.append(Token("RPAREN", ")", line))
+            i += 1
+        elif ch == ",":
+            tokens.append(Token("COMMA", ",", line))
+            i += 1
+        else:
+            raise LexError(line, f"herufi '{ch}' hairuhusiwi.",
+                           f"the character '{ch}' is not allowed.")
 
-    def peek(self):
-        if self.position + 1 < self.length:
-            return self.source[self.position + 1]
-        return None
+    tokens.append(Token("EOF", None, line))
+    return tokens
 
-    def current_char(self):
-        if self.position < self.length:
-            return self.source[self.position]
-        return None
 
-    def skip_whitespace(self):
-        while self.current_char() is not None and self.current_char() in ' \t\r':
-            self.advance()
-
-    def skip_comment(self):
-        # Optional: Support comments starting with '#'
-        if self.current_char() == '#':
-            while self.current_char() is not None and self.current_char() != '\n':
-                self.advance()
-
-    def tokenize_number(self):
-        start_col = self.column
-        num_str = ''
-        while self.current_char() is not None and self.current_char().isdigit():
-            num_str += self.current_char()
-            self.advance()
-        return Token(TOKEN_NUMBER, int(num_str), self.line, start_col)
-
-    def tokenize_identifier_or_keyword(self):
-        start_col = self.column
-        ident_str = ''
-        while self.current_char() is not None and (self.current_char().isalnum() or self.current_char() == '_'):
-            ident_str += self.current_char()
-            self.advance()
-        
-        token_type = TOKEN_KEYWORD if ident_str in KEYWORDS else TOKEN_IDENTIFIER
-        return Token(token_type, ident_str, self.line, start_col)
-
-    def tokenize_string(self):
-        start_col = self.column
-        self.advance() # Skip opening quote
-        string_val = ''
-        while self.current_char() is not None and self.current_char() != '"':
-            if self.current_char() == '\n':
-                self.error("Unterminated string literal across lines")
-            string_val += self.current_char()
-            self.advance()
-        
-        if self.current_char() is None:
-            self.error("Unterminated string literal")
-        
-        self.advance() # Skip closing quote
-        return Token(TOKEN_STRING, string_val, self.line, start_col)
-
-    def make_tokens(self):
-        tokens = []
-        while self.current_char() is not None:
-            char = self.current_char()
-
-            if char in ' \t\r':
-                self.advance()
-                continue
-            if char == '\n':
-                self.advance()
-                continue
-            if char == '#':
-                self.skip_comment()
-                continue
-
-            # Numbers
-            if char.isdigit():
-                tokens.append(self.tokenize_number())
-                continue
-
-            # Identifiers & Keywords
-            if char.isalpha() or char == '_':
-                tokens.append(self.tokenize_identifier_or_keyword())
-                continue
-
-            # Strings
-            if char == '"':
-                tokens.append(self.tokenize_string())
-                continue
-
-            # Multi-character Operators
-            if char == '=' and self.peek() == '=':
-                start_col = self.column
-                self.advance()
-                self.advance()
-                tokens.append(Token(TOKEN_OP, '==', self.line, start_col))
-                continue
-            if char == '!' and self.peek() == '=':
-                start_col = self.column
-                self.advance()
-                self.advance()
-                tokens.append(Token(TOKEN_OP, '!=', self.line, start_col))
-                continue
-            if char == '>' and self.peek() == '=':
-                start_col = self.column
-                self.advance()
-                self.advance()
-                tokens.append(Token(TOKEN_OP, '>=', self.line, start_col))
-                continue
-            if char == '<' and self.peek() == '=':
-                start_col = self.column
-                self.advance()
-                self.advance()
-                tokens.append(Token(TOKEN_OP, '<=', self.line, start_col))
-                continue
-
-            # Single-character Operators & Assign
-            if char in '+-*/><=':
-                start_col = self.column
-                t_type = TOKEN_ASSIGN if char == '=' else TOKEN_OP
-                tokens.append(Token(t_type, char, self.line, start_col))
-                self.advance()
-                continue
-# Delimiters (Braces and Parentheses)
-            if char in '{}()':
-                start_col = self.column
-                tokens.append(Token('DELIMITER', char, self.line, start_col))
-                self.advance()
-                continue
-            # Lexical Error: Illegal character encountered (e.g., @, $, %)
-            self.error(f"Illegal character '{char}'")
-
-        tokens.append(Token(TOKEN_EOF, 'EOF', self.line, self.column))
-        return tokens
+def format_tokens(tokens):
+    return "\n".join(f"  line {t.line:<3} {t.kind:<8} {t.value!r}" for t in tokens)

@@ -1,0 +1,10 @@
+weka umri = 20
+weka ana_kitambulisho = kweli
+kama umri >= 18 na ana_kitambulisho basi
+  andika "Unaruhusiwa kupiga kura"
+mwisho
+kama si ana_kitambulisho au umri < 18 basi
+  andika "Hapana"
+vinginevyo
+  andika "Bei kamili"
+mwisho
