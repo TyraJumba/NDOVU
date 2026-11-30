@@ -29,7 +29,7 @@ def main():
     ap.add_argument("--tokens", action="store_true", help="show token stream")
     ap.add_argument("--ast", action="store_true", help="show the AST")
     args = ap.parse_args()
-    with open(args.file, encoding="utf-8") as f:
+    with open(args.file, encoding="utf-8-sig") as f:
         source = f.read()
     try:
         run_source(source, args.tokens, args.ast)

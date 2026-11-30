@@ -1,66 +1,45 @@
 import argparse
-import os
 import sys
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-from lexer import Lexer, LexerError
-from parser import Parser, NdovuSyntaxError
-from interpreter import Interpreter, NdovuRuntimeError
-
+from main import run_source
+from errors import NdovuError
 
 DEMO_PROGRAM = """
 WEKA jina = "Ndovu"
 WEKA alama = 85
 
-ONYESHA "Karibu " + jina
+ONYESHA "Karibu "
+ONYESHA jina
 
-KAMA alama >= 50 {
+KAMA alama >= 50
     ONYESHA "Umefaulu"
-} VINGINEVYO {
+LAKINI
     ONYESHA "Jaribu tena"
-}
+MWISHO
 
 WEKA hesabu = 1
-WAKATI hesabu <= 3 {
+WAKATI hesabu <= 3
     ONYESHA hesabu
-    WEKA hesabu = hesabu + 1
-}
+    hesabu = hesabu + 1
+MWISHO
 
-RUDIA 2 {
+RUDIA 2
     ONYESHA "Inafanya kazi"
-}
+MWISHO
 """
 
 
-def run_source(source, show_ast=False):
-    tokens = Lexer(source).make_tokens()
-    ast = Parser(tokens).parse()
-    if show_ast:
-        print("=== AST ===")
-        print(ast.tree())
-        print("=== OUTPUT ===")
-    Interpreter().interpret(ast)
-
-
 def main():
-    parser = argparse.ArgumentParser(description="Ndovu Language Runner")
-    parser.add_argument("file", nargs="?", help="Path to a .ndovu source file")
-    parser.add_argument("--demo", action="store_true", help="Run the built-in Ndovu demo program")
-    parser.add_argument("--ast", action="store_true", help="Print the AST before executing")
-    args = parser.parse_args()
-
+    ap = argparse.ArgumentParser(description="NDOVU demo runner")
+    ap.add_argument("--tokens", action="store_true", help="show token stream")
+    ap.add_argument("--ast", action="store_true", help="show the AST")
+    args = ap.parse_args()
     try:
-        if args.file:
-            with open(args.file, "r", encoding="utf-8") as f:
-                source = f.read()
-            run_source(source, show_ast=args.ast)
-        else:
-            run_source(DEMO_PROGRAM, show_ast=args.ast or args.demo)
-    except (LexerError, NdovuSyntaxError, NdovuRuntimeError) as err:
-        print(err, file=sys.stderr)
+        run_source(DEMO_PROGRAM, args.tokens, args.ast)
+    except NdovuError as e:
+        print(e)
         sys.exit(1)
 
 
 if __name__ == "__main__":
     main()
+    

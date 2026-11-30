@@ -1,0 +1,342 @@
+NDOVU: A Swahili-Inspired Programming Language
+ACS 311 Principles of Programming Languages | Semester Project Report | Group members: [add names]
+1. Introduction and Problem Motivation
+Most programming languages and learning resources are written in English: the keywords, the error messages and the tutorials. For a native Swahili speaker who is also new to programming, this adds a second barrier on top of the already difficult task of learning to think in programs. NDOVU is a small programming language that explores one way to lower that barrier. Its keywords are Swahili words, so a first-time programmer can read a line such as ONYESHA "Habari" (show 'Habari') as an instruction in a language they already speak. The project also reflects a wider goal of encouraging participation in technology through African languages and identity.
+The aim is not to compete with Python, Java or C++. It is to understand how a programming language works internally by designing one and building every stage that processes it. NDOVU programs are plain text files with the .kis extension. The tools that read and run them are written in Python 3, with no external libraries.
+The project is organised around the question set by the course brief: how does the language transform a sequence of characters written by a programmer into a program the computer can understand and execute? This report answers it stage by stage:
+Source code -> Lexer -> Tokens -> Parser -> AST -> Semantic checks -> Interpreter -> Output
+2. Language Purpose and Design Decisions
+2.1 Purpose and target users
+NDOVU is a small teaching language for first-time programmers who are native Swahili speakers. It supports variables, arithmetic, strings, comparisons, conditionals and loops, which is enough to write simple programs such as grade classification, running totals and repeated messages.
+2.2 Keywords
+NDOVU has 12 reserved keywords. They are written in uppercase and are case-sensitive.
+Keyword
+Swahili meaning
+Role in NDOVU
+WEKA
+to put, to place
+declare a variable
+ONYESHA
+to show
+print a value
+KAMA
+if
+start a conditional
+LAKINI
+but, otherwise
+else branch
+RUDIA
+to repeat
+repeat a block a fixed number of times
+WAKATI
+time, while
+loop while a condition is true
+MWISHO
+the end
+close a block
+KWELI
+true
+boolean true
+SIKWELI
+not true
+boolean false
+NA
+and
+logical and
+AU
+or
+logical or
+SIO
+is not
+logical not
+2.3 Operators, literals and delimiters
+• Arithmetic: +  -  *  /. The operator + also joins two strings.
+• Comparison: >  <  >=  <=  ==  !=
+• Assignment: =
+• Delimiters: ( and ) for grouping
+• Literals: numbers (20, 3.14), strings in double quotes ("Habari"), and the booleans KWELI and SIKWELI
+• Comments: # to the end of the line
+2.4 Design decisions
+• Blocks end with MWISHO, not indentation. Whitespace and newlines are not significant, which keeps the lexer and grammar simple and avoids indentation errors that beginners find confusing.
+• No statement terminators. Every statement begins with a keyword or a variable name, so the parser can always tell where one statement ends and the next begins.
+• Declaration is separate from assignment. WEKA x = 5 creates a variable and x = 6 changes it. This lets the semantic checker catch misspelled variable names instead of silently creating new ones.
+• Static types. Values are numbers, strings or booleans. A variable keeps the type of its first value, and the semantic checker rejects mismatches before the program runs.
+• Block scope. A variable declared inside a KAMA, RUDIA or WAKATI block is visible only inside that block.
+2.5 Example program
+WEKA alama = 75
+KAMA alama >= 50
+  ONYESHA "PASS"
+LAKINI
+  ONYESHA "FAIL"
+MWISHO
+This program declares a variable, compares it with 50 and prints PASS.
+3. Tokens, Lexemes and Patterns
+The lexer works with four related ideas:
+• A character is a single symbol in the source file, such as > or 5.
+• A lexeme is a meaningful group of characters, such as >= or alama.
+• A token is a lexeme labelled with its category, for example GTE for >=.
+• A pattern is the rule that describes which lexemes belong to a category.
+Token category
+Pattern
+Example lexemes
+IDENT
+a letter or underscore, then letters, digits or underscores: [A-Za-z_][A-Za-z0-9_]*
+alama, jumla_1
+NUMBER
+digits with an optional fractional part: \d+(\.\d+)?
+75, 3.14
+STRING
+a double quote, any characters except a quote or newline, then a double quote
+"PASS"
+Keywords (12)
+exact uppercase words
+WEKA, KAMA, MWISHO
+Operators
++ - * / = == != < > <= >=
+>=
+Delimiters
+( )
+(
+Comment (discarded)
+# to the end of the line
+# maelezo
+For the line KAMA alama >= 50 the lexer produces the lexemes KAMA, alama, >= and 50, labelled with the tokens KAMA, IDENT, GTE and NUMBER.
+[Insert screenshot: token stream from python src/main.py examples/valid/02_conditional.kis --tokens]
+4. Lexical Analyzer
+The lexer (src/lexer.py) reads the source text once, from left to right, and returns a list of tokens. Each token records its category, its lexeme, and the line and column where it starts.
+4.1 How it works
+All the token patterns are combined into a single regular expression, with one named alternative per category. At each position the engine tries the alternatives in the order they are listed and takes the first one that matches. Because the longer operators are listed before the shorter ones, >= is read as one token and not as > followed by =. This is the longest-match rule.
+elif kind == "IDENT":
+    tokens.append(Token(text if text in KEYWORDS else "IDENT", text, line, col))
+Keywords are not matched by separate patterns. A word that has the shape of an identifier is looked up in the KEYWORDS set. If it is found, the token takes the keyword's own name as its type, otherwise it is an IDENT. This is why WEKA is a keyword but wekaa is a variable name.
+Spaces, tabs and comments are matched and then discarded. Newlines are used only to keep the line and column counters up to date.
+4.2 Lexical errors
+The lexer reports three kinds of error, each with its position:
+• Illegal character: a character that matches no pattern, such as @.
+• Unterminated string: an opening quote with no closing quote on the same line.
+• Malformed number: digits immediately followed by letters, such as 12abc.
+[Lexical Error] line 2, col 6: Illegal character '@'
+4.3 Where a lexeme ends
+A lexeme ends where the longest possible match for the current pattern stops. An identifier stops at the first character that cannot be part of it, such as a space or an operator. A number stops after its last digit. A string stops at its closing quote. The next lexeme then begins at the following character.
+5. Grammar Specification
+The syntax of NDOVU is defined by 16 production rules in EBNF notation. Quoted words are keyword tokens, * means zero or more repetitions, and square brackets mean optional.
+program      → statement*
+statement    → declaration | assignment | output | conditional | repeat | while
+declaration  → "WEKA" IDENT "=" expression
+assignment   → IDENT "=" expression
+output       → "ONYESHA" expression
+conditional  → "KAMA" expression statement* [ "LAKINI" statement* ] "MWISHO"
+repeat       → "RUDIA" expression statement* "MWISHO"
+while        → "WAKATI" expression statement* "MWISHO"
+expression   → or_expr
+or_expr      → and_expr ( "AU" and_expr )*
+and_expr     → not_expr ( "NA" not_expr )*
+not_expr     → "SIO" not_expr | comparison
+comparison   → additive [ ( ">" | "<" | ">=" | "<=" | "==" | "!=" ) additive ]
+additive     → term ( ( "+" | "-" ) term )*
+term         → factor ( ( "*" | "/" ) factor )*
+factor       → NUMBER | STRING | IDENT | "KWELI" | "SIKWELI" | "(" expression ")" | "-" factor
+The same rules are kept in docs/grammar.md.
+Operator precedence is built into the grammar. Rules lower in the list bind more tightly, so the order from loosest to tightest is: AU, NA, SIO, comparison, + -, * /, and unary minus. In 1 + 2 * 3 the multiplication is grouped first because term sits below additive. A comparison cannot be chained, so a < b < c is rejected.
+6. Syntax Analysis and Parser Design
+The parser (src/parser.py) is a recursive-descent parser. There is one method for each grammar rule, and the methods call each other in the same way the rules refer to each other. It reads the token list with a single token of lookahead.
+6.1 Choosing a rule
+The first token of a statement decides which rule applies. WEKA starts a declaration, ONYESHA an output statement, KAMA a conditional, RUDIA or WAKATI a loop, and an identifier starts an assignment. Because no two statements begin with the same token, the parser never needs to backtrack.
+6.2 Blocks
+A block is read by repeatedly parsing statements until a stop token is seen. The body of KAMA stops at LAKINI or MWISHO, the else branch stops at MWISHO, and loop bodies stop at MWISHO. If the input ends before the stop token, the parser reports that a block is missing its MWISHO.
+6.3 Expressions
+Each precedence level of the grammar is one method (or_expr, and_expr, not_expr, comparison, additive, term and factor). A method first parses the next-tighter level and then loops while it sees one of its own operators. This builds the correct tree shape without a separate precedence table.
+6.4 Accepting and rejecting programs
+A token sequence is valid if the parser can consume every token, from the start of the program to the EOF token, by applying the grammar rules. If the next token cannot continue the rule being parsed, the parser stops and raises an error that says what it expected, what it found and where:
+[Syntax Error] line 2, col 11: Expected '=' after variable name 'umri' but found '20'
+The parser also rejects a stray MWISHO or LAKINI at the start of a statement, a missing expression after =, an unclosed parenthesis, and a program that ends inside an open block.
+7. Parse Tree and AST Representation
+The parser returns an Abstract Syntax Tree (AST) built from small node classes defined in src/ast_nodes.py: Program, Declare, Assign, Show, If, Repeat, While, Binary, Unary, Number, String, Bool and Var. Every node stores its line and column so that later stages can report accurate positions.
+The AST leaves out the keywords and punctuation that only guide parsing. There is no node for KAMA, LAKINI or MWISHO; the shape of the If node, with separate then_body and else_body lists, carries that information.
+For the conditional program in section 2.5, the --ast option prints this tree:
+Program()
+  body:
+    Declare(name='alama')
+      value:
+        Number(value=75)
+    If()
+      cond:
+        Binary(op='>=')
+          left:
+            Var(name='alama')
+          right:
+            Number(value=50)
+      then_body:
+        Show()
+          value:
+            String(value='PASS')
+      else_body:
+        Show()
+          value:
+            String(value='FAIL')
+The tree reads as follows. The program has two statements. The first stores 75 in alama. The second is a conditional whose condition compares the variable alama with the number 50. If the condition is true the then_body runs, otherwise the else_body runs.
+Precedence is also visible in the tree. In the loop example, jumla = jumla + i appears as a Binary(op='+') node with two Var children, and in 1 + 2 * 3 the * node sits below the + node, so it is evaluated first.
+[Insert screenshot: AST output from python src/main.py examples/valid/04_while.kis --ast]
+8. Semantic Rules and Symbol Handling
+A program can be correctly structured and still be meaningless, for example by using a variable that was never declared. The semantic analyzer (src/semantic.py) walks the AST after parsing and checks the meaning of the program before anything is executed.
+8.1 Symbol table
+The analyzer keeps a stack of scopes. Each scope maps a variable name to its type: number, string or bool. The global scope is created first, and a new scope is pushed for every KAMA branch, RUDIA body and WAKATI body, then removed when the block ends. A name is looked up from the innermost scope outwards, so a block can read and assign variables declared outside it, but variables declared inside a block disappear when it ends.
+8.2 Rules
+Rule
+Example that violates it
+A variable must be declared before it is used
+ONYESHA mshahara
+Assignment needs an earlier WEKA
+x = 5
+A name cannot be declared twice in the same scope
+WEKA a = 1 then WEKA a = 2
+An assigned value must match the variable's type
+WEKA a = 1 then a = "x"
+-  *  / need numbers; + needs two numbers or two strings
+ONYESHA "a" * 2
+<  >  <=  >= need numbers; ==  != need the same type on both sides
+5 == "5"
+NA, AU and SIO need booleans
+KWELI NA 5
+A KAMA or WAKATI condition must be boolean; a RUDIA count must be a number
+KAMA 5
+Division by the literal 0 is rejected
+ONYESHA 5 / 0
+A variable declared inside a block is not visible after it
+using ndani after its block has closed
+The value of a declaration is checked before the new name is added, so WEKA x = x is an error. If an expression already contains an error, its type is treated as unknown so that one mistake does not produce a chain of follow-up messages. Unlike the lexer and parser, which stop at the first error, the semantic analyzer collects every error it finds and reports them all together.
+[Semantic Error] line 2, col 9: Variable 'mshahara' used before declaration
+[Insert screenshot: python src/main.py examples/invalid/05_semantic_undeclared.kis]
+9. Interpreter and Execution Strategy
+The interpreter (src/interpreter.py) is a tree-walking interpreter: it executes a program by visiting the AST nodes directly, without generating any other code. It keeps its own stack of scopes holding variable values.
+Node
+What the interpreter does
+Declare
+evaluates the expression and stores the value in the innermost scope
+Assign
+evaluates the expression and updates the nearest scope that holds the name
+Show
+evaluates the expression and prints the result
+If
+evaluates the condition and runs the then_body or the else_body in a new scope
+Repeat
+evaluates the count and runs the body that many times
+While
+runs the body again and again while the condition is true
+Expressions are evaluated recursively: a Binary node evaluates its left and right children and then applies its operator. NA and AU short-circuit, which means the right side is not evaluated when the left side already decides the result.
+Some errors can only be found while the program runs. The interpreter reports a division by a value that turns out to be zero, a RUDIA count that is negative or not a whole number, and any WAKATI loop that runs more than 100,000 times, which protects against infinite loops.
+Output is formatted for readers: booleans print as KWELI or SIKWELI, and a number with no fractional part prints as a whole number, so 10 / 5 prints 2 while 10 / 4 prints 2.5.
+9.1 Worked example
+WEKA i = 1
+WEKA jumla = 0
+WAKATI i <= 5
+  jumla = jumla + i
+  i = i + 1
+MWISHO
+ONYESHA "Jumla ni"
+ONYESHA jumla
+The two declarations store i = 1 and jumla = 0. The loop runs five times, adding 1, 2, 3, 4 and 5 to jumla, and stops when i becomes 6. The program then prints:
+Jumla ni
+15
+[Insert screenshot: output of python src/main.py examples/valid/04_while.kis]
+9.2 How a valid program gets meaning
+A program that passes the lexer, the parser and the semantic checks is a well-formed tree whose names and types are consistent. The interpreter gives it meaning by defining what each node does and carrying out those actions in order, so the output of a program is the result of evaluating its tree.
+10. Testing and Error Handling
+10.1 Valid programs
+Program
+Feature tested
+Output
+01_variables.kis
+declarations and arithmetic
+14, 6, 40, 2.5, 28
+02_conditional.kis
+KAMA and LAKINI
+PASS
+03_repeat.kis
+RUDIA
+Habari! (three times)
+04_while.kis
+WAKATI and assignment
+Jumla ni, 15
+05_strings_logic.kis
+strings, comparison and NA
+Habari Amani, Karibu, mtu mzima
+06_sio.kis
+booleans and SIO
+Haijaisha
+10.2 Invalid programs
+Each invalid program tests a different failure rather than repeating the same mistake.
+Program
+Mistake
+Stage that catches it
+01_lexical_char.kis
+WEKA @umri = 20 (illegal character)
+Lexical
+02_lexical_string.kis
+string with no closing quote
+Lexical
+03_syntax_assign.kis
+WEKA umri 20 (missing =)
+Syntax
+04_syntax_no_end.kis
+KAMA block with no MWISHO
+Syntax
+05_semantic_undeclared.kis
+ONYESHA mshahara
+Semantic
+06_semantic_type.kis
+"Amani" * 2 (string times number)
+Semantic
+07_runtime_divzero.kis
+10 / a where a = 0
+Runtime
+The same kind of mistake is caught earlier or later depending on what each stage can know. A bad character is visible to the lexer alone. A bad structure is visible only after tokens exist. A bad meaning is visible only once there is a tree and a symbol table. A bad value, such as a divisor that is zero, is visible only at run time.
+[Lexical Error] line 2, col 6: Illegal character '@'
+[Syntax Error] line 2, col 11: Expected '=' after variable name 'umri' but found '20'
+[Semantic Error] line 2, col 9: Variable 'mshahara' used before declaration
+[Runtime Error] line 3, col 12: Division by zero
+10.3 Automated tests
+The repository contains 37 automated tests, run with python -m unittest discover -s tests -v:
+• 9 lexer tests: keywords, identifiers, longest match, lexemes, comments, positions, and the three lexical errors.
+• 10 parser tests: declarations, precedence, conditionals, loops, and the syntax errors listed in section 6.4.
+• 16 execution tests: arithmetic, loops, booleans, the semantic rules in section 8, and runtime errors.
+• 2 example-runner tests that run every file in examples/. Valid programs must produce their exact expected output, and each invalid program must fail at the stage named in its first line, for example # EXPECT: Semantic.
+[Insert screenshot: the passing test run, Ran 37 tests ... OK]
+11. Challenges, Limitations and Future Improvements
+11.1 Challenges
+• Operator precedence. Encoding precedence as one rule per level, and one parser method per rule, was simpler and less error-prone than adding a precedence table.
+• Accurate error positions. Every token and AST node carries a line and column so that all four stages can point at the exact place of a mistake.
+• Scoping. Deciding that variables belong to the block that declares them required the semantic analyzer and the interpreter to use the same scope rules.
+• Integration. The stages had to agree on token names and AST node classes. Early draft files that used different names caused import errors, which showed how much each stage depends on the shared interfaces.
+11.2 Limitations
+• No functions, lists, or user input.
+• No else if form; a second condition needs a nested KAMA.
+• A single numeric type, and strings without escape sequences, so a string cannot contain a double quote.
+• The lexer and parser stop at the first error instead of recovering and continuing.
+• Error messages are in English, which partly works against the motivation of the language.
+11.3 Future improvements
+• Add an input statement, for example SOMA, and functions.
+• Add else if and lists.
+• Write error messages in Swahili.
+• Add an interactive prompt (REPL) and error recovery in the parser.
+12. Conclusion
+NDOVU turns a sequence of characters into a running program in four main stages. The lexer groups characters into lexemes and labels them as tokens. The parser checks that the token sequence fits the grammar and builds an AST. The semantic analyzer checks that the tree makes sense, with declared variables and matching types. The interpreter walks the tree and produces the output. Each stage rejects the mistakes it is able to see, and reports them with a line and column.
+The three questions set by the brief can be answered directly from the implementation:
+1.  How does the lexer decide where one lexeme ends and the next begins? It matches the longest pattern at the current position, using ordered alternatives in one regular expression.
+2.  How do the grammar and parser decide whether a token sequence is valid? The parser applies one grammar rule per method, chooses a rule from the next token, and reports an error when the next token cannot continue it.
+3.  Once a program is valid, how does the interpreter give it meaning? It evaluates the AST node by node, with a stack of scopes for variable values, and prints the results.
+Acknowledgements
+AI assistance (Claude, by Anthropic) was used to help design the architecture and draft the implementation. All group members reviewed and tested the code and can explain every stage. [Add any other external code, libraries or tutorials used.]
+Appendix A: Running NDOVU
+python src/main.py examples/valid/04_while.kis
+python src/main.py examples/valid/02_conditional.kis --tokens --ast
+python -m unittest discover -s tests -v
+The repository is at https://github.com/TyraJumba/NDOVU and is organised as follows:
+NDOVU/
+  README.md
+  docs/       grammar.md, token-spec.md, project-checklist.md
+  src/        errors.py, lexer.py, ast_nodes.py, parser.py,
+              semantic.py, interpreter.py, main.py
+  examples/   valid/ and invalid/ sample programs
+  tests/      lexer, parser, execution and example tests
+  report/     PROJECT_REPORT.pdf
