@@ -1,0 +1,15 @@
+WEKA alama = 78
+
+KAMA alama >= 80
+    ONYESHA "Daraja A"
+LAKINI
+    KAMA alama >= 70
+        ONYESHA "Daraja B"
+    LAKINI
+        KAMA alama >= 50
+            ONYESHA "Daraja C"
+        LAKINI
+            ONYESHA "Umeshindwa"
+        MWISHO
+    MWISHO
+MWISHO
