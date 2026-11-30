@@ -1,0 +1,6 @@
+WEKA jina = "Amani"
+WEKA umri = 21
+ONYESHA "Habari " + jina
+KAMA umri >= 18 NA jina == "Amani"
+  ONYESHA "Karibu, mtu mzima"
+MWISHO

@@ -1,122 +1,80 @@
-"""NDOVU lexer (Week 4): turns lowercase Swahili source code into tokens."""
+import re
+from dataclasses import dataclass
+from errors import NdovuError
+
+KEYWORDS = {"WEKA", "ONYESHA", "KAMA", "LAKINI", "MWISHO", "RUDIA",
+            "WAKATI", "NA", "AU", "SIO", "KWELI", "SIKWELI"}
+
+# Order matters: the regex tries alternatives top to bottom,
+# so "==" must come before "=" (longest match wins).
+TOKEN_SPEC = [
+    ("COMMENT",    r"\#[^\n]*"),
+    ("NEWLINE",    r"\n"),
+    ("SKIP",       r"[ \t\r]+"),
+    ("NUMBER",     r"\d+(?:\.\d+)?"),
+    ("STRING",     r'"[^"\n]*"'),
+    ("IDENT",      r"[A-Za-z_][A-Za-z0-9_]*"),
+    ("EQ",         r"=="),
+    ("NEQ",        r"!="),
+    ("LTE",        r"<="),
+    ("GTE",        r">="),
+    ("ASSIGN",     r"="),
+    ("LT",         r"<"),
+    ("GT",         r">"),
+    ("PLUS",       r"\+"),
+    ("MINUS",      r"-"),
+    ("STAR",       r"\*"),
+    ("SLASH",      r"/"),
+    ("LPAREN",     r"\("),
+    ("RPAREN",     r"\)"),
+    ("BAD_STRING", r'"'),   # a quote that never closed
+    ("MISMATCH",   r"."),   # anything else = illegal character
+]
+MASTER = re.compile("|".join(f"(?P<{n}>{p})" for n, p in TOKEN_SPEC))
 
 
-class LexError(Exception):
-    """Lexical error with a Kiswahili message and an English meaning."""
-    def __init__(self, line, sw, en):
-        super().__init__(sw)
-        self.sw = f"Kosa la herufi (mstari {line}): {sw}"
-        self.en = f"Lexical error (line {line}): {en}"
-        self.line = line
-
-
-KEYWORDS = {
-    "weka", "badilisha", "andika",
-    "kama", "basi", "vinginevyo", "mwisho",
-    "wakati", "rudia", "mara",
-    "kwa", "kutoka", "hadi",
-    "na", "au", "si",
-}
-
-BOOLEANS = {"kweli", "uongo"}
-
-NUMBER_WORDS = {
-    "sifuri": 0, "moja": 1, "mbili": 2, "tatu": 3, "nne": 4, "tano": 5,
-    "sita": 6, "saba": 7, "nane": 8, "tisa": 9, "kumi": 10,
-    "ishirini": 20, "thelathini": 30, "arobaini": 40, "hamsini": 50,
-    "sitini": 60, "sabini": 70, "themanini": 80, "tisini": 90,
-    "mia": 100, "elfu": 1000,
-}
-
-TWO_CHAR_OPS = {"==", "!=", ">=", "<="}
-ONE_CHAR_OPS = set("+-*/><")
-
-
+@dataclass
 class Token:
-    def __init__(self, kind, value, line):
-        self.kind = kind
-        self.value = value
-        self.line = line
-
-    def __repr__(self):
-        return f"Token({self.kind}, {self.value!r}, line {self.line})"
+    type: str
+    lexeme: str
+    line: int
+    col: int
 
 
 def tokenize(source):
-    tokens = []
-    i, n, line = 0, len(source), 1
-
-    while i < n:
-        ch = source[i]
-
-        if ch == "\n":
+    tokens, line, line_start = [], 1, 0
+    for m in MASTER.finditer(source):
+        kind, text = m.lastgroup, m.group()
+        col = m.start() - line_start + 1
+        if kind == "NEWLINE":
             line += 1
-            i += 1
-        elif ch in " \t\r":
-            i += 1
-        elif ch == "#":                                   # comment
-            while i < n and source[i] != "\n":
-                i += 1
-        elif ch == '"':                                   # string
-            j = i + 1
-            while j < n and source[j] not in '"\n':
-                j += 1
-            if j >= n or source[j] == "\n":
-                raise LexError(line, "neno halijafungwa (hakuna \" ya mwisho).",
-                               "the string is not closed (missing closing quote).")
-            tokens.append(Token("STRING", source[i + 1:j], line))
-            i = j + 1
-        elif ch.isdigit():                                # number
-            j = i
-            while j < n and source[j].isdigit():
-                j += 1
-            if j + 1 < n and source[j] == "." and source[j + 1].isdigit():
-                j += 1
-                while j < n and source[j].isdigit():
-                    j += 1
-                tokens.append(Token("NUMBER", float(source[i:j]), line))
-            else:
-                tokens.append(Token("NUMBER", int(source[i:j]), line))
-            i = j
-        elif ch.isalpha() or ch == "_":                   # word
-            j = i
-            while j < n and (source[j].isalnum() or source[j] == "_"):
-                j += 1
-            word = source[i:j]
-            if word in BOOLEANS:
-                tokens.append(Token("BOOL", word, line))
-            elif word in NUMBER_WORDS:
-                tokens.append(Token("NUMWORD", NUMBER_WORDS[word], line))
-            elif word in KEYWORDS:
-                tokens.append(Token("KW", word, line))
-            else:
-                tokens.append(Token("IDENT", word, line))
-            i = j
-        elif source[i:i + 2] in TWO_CHAR_OPS:
-            tokens.append(Token("OP", source[i:i + 2], line))
-            i += 2
-        elif ch == "=":
-            tokens.append(Token("ASSIGN", "=", line))
-            i += 1
-        elif ch in ONE_CHAR_OPS:
-            tokens.append(Token("OP", ch, line))
-            i += 1
-        elif ch == "(":
-            tokens.append(Token("LPAREN", "(", line))
-            i += 1
-        elif ch == ")":
-            tokens.append(Token("RPAREN", ")", line))
-            i += 1
-        elif ch == ",":
-            tokens.append(Token("COMMA", ",", line))
-            i += 1
+            line_start = m.end()
+        elif kind in ("SKIP", "COMMENT"):
+            continue
+        elif kind == "NUMBER":
+            nxt = source[m.end():m.end() + 1]
+            if nxt.isalpha() or nxt == "_":
+                raise NdovuError("Lexical", f"Malformed number '{text}{nxt}'", line, col)
+            tokens.append(Token("NUMBER", text, line, col))
+        elif kind == "IDENT":
+            tokens.append(Token(text if text in KEYWORDS else "IDENT", text, line, col))
+        elif kind == "BAD_STRING":
+            raise NdovuError("Lexical", "Unterminated string (missing closing quote)", line, col)
+        elif kind == "MISMATCH":
+            raise NdovuError("Lexical", f"Illegal character '{text}'", line, col)
         else:
-            raise LexError(line, f"herufi '{ch}' hairuhusiwi.",
-                           f"the character '{ch}' is not allowed.")
-
-    tokens.append(Token("EOF", None, line))
+            tokens.append(Token(kind, text, line, col))
+    tokens.append(Token("EOF", "", line, len(source) - line_start + 1))
     return tokens
 
 
-def format_tokens(tokens):
-    return "\n".join(f"  line {t.line:<3} {t.kind:<8} {t.value!r}" for t in tokens)
+if __name__ == "__main__":
+    import sys
+    with open(sys.argv[1], encoding="utf-8") as f:
+        src = f.read()
+    try:
+        for t in tokenize(src):
+            print(f"{t.line}:{t.col:<4}{t.type:<12}{t.lexeme!r}")
+    except NdovuError as e:
+        print(e)
+        sys.exit(1)

@@ -1,0 +1,3 @@
+# EXPECT: Semantic
+WEKA jina = "Amani"
+ONYESHA jina * 2

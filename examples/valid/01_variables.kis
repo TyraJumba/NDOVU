@@ -1,0 +1,8 @@
+# Variables and arithmetic
+WEKA a = 10
+WEKA b = 4
+ONYESHA a + b
+ONYESHA a - b
+ONYESHA a * b
+ONYESHA a / b
+ONYESHA (a + b) * 2

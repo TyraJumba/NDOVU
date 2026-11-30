@@ -1,0 +1,8 @@
+WEKA i = 1
+WEKA jumla = 0
+WAKATI i <= 5
+  jumla = jumla + i
+  i = i + 1
+MWISHO
+ONYESHA "Jumla ni"
+ONYESHA jumla

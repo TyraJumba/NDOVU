@@ -1,0 +1,6 @@
+WEKA alama = 75
+KAMA alama >= 50
+  ONYESHA "PASS"
+LAKINI
+  ONYESHA "FAIL"
+MWISHO

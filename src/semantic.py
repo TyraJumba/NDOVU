@@ -1,172 +1,103 @@
-"""
-NDOVU semantic checker .
-
-Walks the AST before anything runs and checks that variables are declared
-and that values are used with the right types. Types: number, string, boolean.
-"""
-from parser import (If, While, Repeat, For, Declare, Assign, Output,
-                    BinOp, UnaryOp, Number, String, Boolean, Var)
-
-TYPE_SW = {"number": "namba", "string": "neno", "boolean": "kweli/uongo"}
+from ast_nodes import *
+from errors import NdovuError
 
 
-class SemanticError(Exception):
-    """Semantic or type error with a Kiswahili message and an English meaning."""
-    def __init__(self, kind, line, sw, en):
-        label_sw, label_en = (("Kosa la maana", "Semantic error") if kind == "maana"
-                              else ("Kosa la aina", "Type error"))
-        super().__init__(sw)
-        self.sw = f"{label_sw} (mstari {line}): {sw}"
-        self.en = f"{label_en} (line {line}): {en}"
-        self.kind, self.line = kind, line
+class SemanticAnalyzer:
+    def analyze(self, program):
+        self.scopes, self.errors = [{}], []
+        self.block(program.body, new_scope=False)
+        return self.errors
 
+    def err(self, msg, node):
+        self.errors.append(NdovuError("Semantic", msg, node.line, node.col))
 
-class Checker:
-    def __init__(self):
-        self.scopes = []          # a stack of {name: (type, readonly, line)}
-
-    def check(self, program):
-        self.scopes = [{}]
-        self.block(program.statements, new_scope=False)
-
-    # --- symbol table ---
     def lookup(self, name):
         for scope in reversed(self.scopes):
             if name in scope:
-                return scope[name]
-        return None
+                return True, scope[name]
+        return False, None
 
-    def declare(self, name, tp, line, readonly=False):
-        old = self.lookup(name)
-        if old:
-            raise SemanticError("maana", line,
-                                f"kigeu '{name}' kimeshatangazwa tayari (mstari {old[2]}).",
-                                f"variable '{name}' is already declared (line {old[2]}).")
-        self.scopes[-1][name] = (tp, readonly, line)
+    def need(self, t, expected, node, what):
+        if t is not None and t != expected:
+            self.err(f"{what} must be {expected}, but found {t}", node)
 
-    # --- statements ---
-    def block(self, statements, new_scope=True, preset=None):
+    def block(self, stmts, new_scope=True):
         if new_scope:
             self.scopes.append({})
-        for name, entry in (preset or {}).items():
-            self.scopes[-1][name] = entry
-        for stmt in statements:
-            self.statement(stmt)
+        for s in stmts:
+            self.stmt(s)
         if new_scope:
             self.scopes.pop()
 
-    def statement(self, s):
+    def stmt(self, s):
         if isinstance(s, Declare):
-            tp = self.infer(s.value)                 # check the value first
-            self.declare(s.name, tp, s.line)
+            t = self.expr(s.value)          # evaluate first: WEKA x = x is an error
+            if s.name in self.scopes[-1]:
+                self.err(f"Variable '{s.name}' is already declared in this scope", s)
+            else:
+                self.scopes[-1][s.name] = t
         elif isinstance(s, Assign):
-            entry = self.lookup(s.name)
-            if entry is None:
-                raise SemanticError("maana", s.line,
-                                    f"kigeu '{s.name}' hakijatangazwa. Tumia 'weka' kwanza.",
-                                    f"variable '{s.name}' is not declared. Use 'weka' first.")
-            if entry[1]:
-                raise SemanticError("maana", s.line,
-                                    f"'{s.name}' ni kigeu cha kitanzi cha 'kwa' na hakiwezi kubadilishwa.",
-                                    f"'{s.name}' is a 'kwa' loop variable and cannot be changed.")
-            new = self.infer(s.value)
-            if new != entry[0]:
-                raise SemanticError("aina", s.line,
-                                    f"kigeu '{s.name}' ni {TYPE_SW[entry[0]]}, huwezi kukibadilisha kuwa {TYPE_SW[new]}.",
-                                    f"variable '{s.name}' is a {entry[0]}; you cannot change it to a {new}.")
-        elif isinstance(s, Output):
-            for v in s.values:
-                self.infer(v)
+            found, declared = self.lookup(s.name)
+            t = self.expr(s.value)
+            if not found:
+                self.err(f"Variable '{s.name}' assigned before declaration "
+                         f"(use WEKA {s.name} = ...)", s)
+            elif t and declared and t != declared:
+                self.err(f"Cannot assign {t} to variable '{s.name}' of type {declared}", s)
+        elif isinstance(s, Show):
+            self.expr(s.value)
         elif isinstance(s, If):
-            self.need_condition(s.condition, "kama", s.line)
+            self.need(self.expr(s.cond), "bool", s, "KAMA condition")
             self.block(s.then_body)
-            if s.else_body is not None:
-                self.block(s.else_body)
-        elif isinstance(s, While):
-            self.need_condition(s.condition, "wakati", s.line)
-            self.block(s.body)
+            self.block(s.else_body)
         elif isinstance(s, Repeat):
-            tp = self.infer(s.count)
-            if tp != "number":
-                raise SemanticError("aina", s.line,
-                                    f"idadi ya 'rudia' lazima iwe namba, lakini nimepata {TYPE_SW[tp]}.",
-                                    f"the count of 'rudia' must be a number, but found {tp}.")
+            self.need(self.expr(s.count), "number", s, "RUDIA count")
             self.block(s.body)
-        elif isinstance(s, For):
-            for bound in (s.start, s.end):
-                tp = self.infer(bound)
-                if tp != "number":
-                    raise SemanticError("aina", s.line,
-                                        f"mipaka ya 'kwa' lazima iwe namba, lakini nimepata {TYPE_SW[tp]}.",
-                                        f"the limits of 'kwa' must be numbers, but found {tp}.")
-            if self.lookup(s.var):
-                old = self.lookup(s.var)
-                raise SemanticError("maana", s.line,
-                                    f"kigeu '{s.var}' kimeshatangazwa tayari (mstari {old[2]}).",
-                                    f"variable '{s.var}' is already declared (line {old[2]}).")
-            self.block(s.body, preset={s.var: ("number", True, s.line)})
+        elif isinstance(s, While):
+            self.need(self.expr(s.cond), "bool", s, "WAKATI condition")
+            self.block(s.body)
 
-    def need_condition(self, expr, kw, line):
-        tp = self.infer(expr)
-        if tp != "boolean":
-            raise SemanticError("aina", line,
-                                f"sharti la '{kw}' lazima liwe kweli au uongo, lakini nimepata {TYPE_SW[tp]}.",
-                                f"the condition of '{kw}' must be true or false, but found {tp}.")
-
-    # --- expressions: return the type ---
-    def infer(self, e):
-        if isinstance(e, Number):
+    def expr(self, n):
+        if isinstance(n, Number): return "number"
+        if isinstance(n, String): return "string"
+        if isinstance(n, Bool):   return "bool"
+        if isinstance(n, Var):
+            found, t = self.lookup(n.name)
+            if not found:
+                self.err(f"Variable '{n.name}' used before declaration", n)
+                return None
+            return t
+        if isinstance(n, Unary):
+            t = self.expr(n.operand)
+            if n.op == "SIO":
+                self.need(t, "bool", n, "Operand of SIO")
+                return "bool"
+            self.need(t, "number", n, "Operand of '-'")
             return "number"
-        if isinstance(e, String):
-            return "string"
-        if isinstance(e, Boolean):
-            return "boolean"
-        if isinstance(e, Var):
-            entry = self.lookup(e.name)
-            if entry is None:
-                raise SemanticError("maana", e.line,
-                                    f"kigeu '{e.name}' hakijatangazwa. Tumia 'weka' kwanza.",
-                                    f"variable '{e.name}' is not declared. Use 'weka' first.")
-            return entry[0]
-        if isinstance(e, UnaryOp):
-            tp = self.infer(e.operand)
-            want = "number" if e.op == "-" else "boolean"
-            if tp != want:
-                raise SemanticError("aina", e.line,
-                                    f"'{e.op}' inahitaji {TYPE_SW[want]}, lakini nimepata {TYPE_SW[tp]}.",
-                                    f"'{e.op}' needs a {want}, but found {tp}.")
-            return want
-        if isinstance(e, BinOp):
-            return self.binop(e)
-        raise TypeError(f"unknown expression {e!r}")
-
-    def binop(self, e):
-        a, b = self.infer(e.left), self.infer(e.right)
-        op = e.op
-
-        def bad(sw, en):
-            raise SemanticError("aina", e.line, sw, en)
-
-        if op == "+":
-            if a == b and a in ("number", "string"):
-                return a
-            if a != b:
-                bad(f"huwezi kujumlisha {TYPE_SW[a]} na {TYPE_SW[b]}.",
-                    f"you cannot add a {a} and a {b}.")
-            bad("'+' haiwezi kutumika kwa kweli/uongo.", "'+' cannot be used with booleans.")
-        if op in ("-", "*", "/", ">", "<", ">=", "<="):
-            if a != "number" or b != "number":
-                bad(f"'{op}' inahitaji namba pande zote mbili, lakini nimepata {TYPE_SW[a]} na {TYPE_SW[b]}.",
-                    f"'{op}' needs numbers on both sides, but found {a} and {b}.")
-            return "number" if op in "-*/" else "boolean"
-        if op in ("==", "!="):
-            if a != b:
-                bad(f"'{op}' inalinganisha thamani za aina moja tu, lakini nimepata {TYPE_SW[a]} na {TYPE_SW[b]}.",
-                    f"'{op}' compares values of the same type, but found {a} and {b}.")
-            return "boolean"
-        if op in ("na", "au"):
-            if a != "boolean" or b != "boolean":
-                bad(f"'{op}' inahitaji kweli/uongo pande zote mbili, lakini nimepata {TYPE_SW[a]} na {TYPE_SW[b]}.",
-                    f"'{op}' needs true/false on both sides, but found {a} and {b}.")
-            return "boolean"
-        raise TypeError(f"unknown operator {op}")
+        if isinstance(n, Binary):
+            l, r, op = self.expr(n.left), self.expr(n.right), n.op
+            if op in ("NA", "AU"):
+                self.need(l, "bool", n, f"Left side of {op}")
+                self.need(r, "bool", n, f"Right side of {op}")
+                return "bool"
+            if op in ("<", ">", "<=", ">="):
+                self.need(l, "number", n, f"Left side of '{op}'")
+                self.need(r, "number", n, f"Right side of '{op}'")
+                return "bool"
+            if op in ("==", "!="):
+                if l and r and l != r:
+                    self.err(f"Cannot compare {l} with {r}", n)
+                return "bool"
+            if op == "+":
+                if l is None or r is None:
+                    return l or r
+                if l == r and l in ("number", "string"):
+                    return l
+                self.err(f"Cannot add {l} and {r}", n)
+                return None
+            # - * /
+            self.need(l, "number", n, f"Left side of '{op}'")
+            self.need(r, "number", n, f"Right side of '{op}'")
+            if op == "/" and isinstance(n.right, Number) and n.right.value == 0:
+                self.err("Division by zero", n)
+            return "number"

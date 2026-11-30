@@ -1,40 +1,42 @@
-﻿"""
-NDOVU main program (Week 4): lexer -> parser -> semantic checks -> interpreter.
-
-Usage:  python src/main.py program.ndovu [--tokens] [--ast]
-"""
+﻿import argparse
 import sys
+from lexer import tokenize
+from parser import Parser
+from ast_nodes import dump
+from semantic import SemanticAnalyzer
+from interpreter import Interpreter
+from errors import NdovuError, SemanticErrors
 
-from lexer import tokenize, format_tokens, LexError
-from parser import Parser, format_ast, ParseError
-from semantic import Checker, SemanticError
-from interpreter import Interpreter, RuntimeErr
 
-ERRORS = (LexError, ParseError, SemanticError, RuntimeErr)
-
-
-def run_source(source, output=print, show_tokens=False, show_ast=False):
-    tokens = tokenize(source)                       # 1. characters -> tokens
+def run_source(source, show_tokens=False, show_ast=False, out=print):
+    tokens = tokenize(source)                    # 1. characters -> tokens
     if show_tokens:
-        output(format_tokens(tokens))
-    tree = Parser(tokens).parse_program()           # 2. tokens -> AST
+        print(f"{'LINE':<6}{'COL':<6}{'TOKEN':<12}LEXEME")
+        for t in tokens:
+            print(f"{t.line:<6}{t.col:<6}{t.type:<12}{t.lexeme}")
+    tree = Parser(tokens).parse()                # 2. tokens -> AST
     if show_ast:
-        output("\n".join(format_ast(tree)))
-    Checker().check(tree)                           # 3. semantic checks
-    Interpreter(output).run(tree)                   # 4. execution
+        print(dump(tree))
+    errors = SemanticAnalyzer().analyze(tree)    # 3. semantic checks
+    if errors:
+        raise SemanticErrors(errors)
+    Interpreter(out).run(tree)                   # 4. execution
+
+
+def main():
+    ap = argparse.ArgumentParser(description="NDOVU language interpreter")
+    ap.add_argument("file")
+    ap.add_argument("--tokens", action="store_true", help="show token stream")
+    ap.add_argument("--ast", action="store_true", help="show the AST")
+    args = ap.parse_args()
+    with open(args.file, encoding="utf-8") as f:
+        source = f.read()
+    try:
+        run_source(source, args.tokens, args.ast)
+    except NdovuError as e:
+        print(e)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    flags = {a for a in sys.argv[1:] if a.startswith("--")}
-    if len(args) != 1:
-        print("Usage: python src/main.py <file.ndovu> [--tokens] [--ast]")
-        sys.exit(2)
-    with open(args[0], encoding="utf-8") as f:
-        source = f.read()
-    try:
-        run_source(source, show_tokens="--tokens" in flags, show_ast="--ast" in flags)
-    except ERRORS as e:
-        print(e.sw)
-        print(e.en)
-        sys.exit(1)
+    main()

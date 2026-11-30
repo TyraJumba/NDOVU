@@ -1,0 +1,4 @@
+# EXPECT: Syntax
+WEKA x = 5
+KAMA x > 3
+  ONYESHA "kubwa"
