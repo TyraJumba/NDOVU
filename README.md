@@ -75,7 +75,12 @@ Complete: lexer, parser, AST, semantic analyzer, interpreter, and 37 passing tes
 
 ## Contributing
 
-(List group members and their contributions.)
+Tyra Jumba 24-3428
+Jeremy Jakes 25-1695
+Philip Koin 25-1264
+Reagan Atera 24-1685
+Favor Gloria 23-1471
+Maurice muigai 25-1613
 
 ## Acknowledgements
 
