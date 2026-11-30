@@ -1,0 +1,17 @@
+WEKA bei1 = 1500
+WEKA bei2 = 700
+WEKA punguzo = 200
+WEKA jumla = bei1 + bei2 - punguzo
+
+ONYESHA "Jumla ya malipo"
+ONYESHA jumla
+
+KAMA jumla >= 2000
+    ONYESHA "Usafirishaji ni bure"
+LAKINI
+    ONYESHA "Lipa ada ya usafirishaji"
+MWISHO
+
+RUDIA 2
+    ONYESHA "Asante"
+MWISHO
